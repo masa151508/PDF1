@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web PDF Converter</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .drop-zone {
+            border: 2px dashed #cbd5e0;
+            transition: all 0.3s ease;
+        }
+        .drop-zone.drag-over {
+            border-color: #4299e1;
+            background-color: #ebf8ff;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans">
+
+    <div class="max-w-4xl mx-auto py-12 px-4">
+        <header class="text-center mb-12">
+            <h1 class="text-4xl font-extrabold text-gray-800 mb-2">PDF変換ツール</h1>
+            <p class="text-gray-600">画像やテキストを素早くPDFファイルに変換します</p>
+        </header>
+
+        <div class="bg-white rounded-2xl shadow-xl overflow-hidden">
+            <!-- タブ切り替え -->
+            <div class="flex border-b">
+                <button onclick="switchTab('image')" id="tab-image" class="flex-1 py-4 text-center font-bold text-blue-600 border-b-2 border-blue-600 focus:outline-none">
+                    画像からPDF
+                </button>
+                <button onclick="switchTab('text')" id="tab-text" class="flex-1 py-4 text-center font-bold text-gray-500 hover:text-blue-600 focus:outline-none">
+                    テキストからPDF
+                </button>
+            </div>
+
+            <!-- 画像変換セクション -->
+            <div id="section-image" class="p-8">
+                <div id="drop-zone" class="drop-zone rounded-xl p-10 text-center cursor-pointer">
+                    <div class="flex flex-col items-center">
+                        <svg class="w-12 h-12 text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                        </svg>
+                        <p class="text-lg text-gray-600">画像をドラッグ＆ドロップ、またはクリックして選択</p>
+                        <p class="text-sm text-gray-400 mt-2">JPG, PNG, WebP に対応</p>
+                    </div>
+                    <input type="file" id="image-input" class="hidden" accept="image/*" multiple>
+                </div>
+
+                <div id="image-preview-container" class="mt-8 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-4 hidden">
+                    <!-- プレビュー画像がここに表示される -->
+                </div>
+
+                <div class="mt-8 flex justify-center">
+                    <button id="convert-image-btn" disabled class="px-8 py-3 bg-blue-600 text-white rounded-lg font-bold shadow-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                        PDFを生成してダウンロード
+                    </button>
+                </div>
+            </div>
+
+            <!-- テキスト変換セクション -->
+            <div id="section-text" class="p-8 hidden">
+                <textarea id="text-input" rows="10" class="w-full p-4 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none resize-none" placeholder="ここに変換したいテキストを入力してください..."></textarea>
+                
+                <div class="mt-8 flex justify-center">
+                    <button id="convert-text-btn" class="px-8 py-3 bg-blue-600 text-white rounded-lg font-bold shadow-lg hover:bg-blue-700 transition-colors">
+                        PDFを生成してダウンロード
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 完了メッセージ用 -->
+        <div id="status-message" class="fixed bottom-8 left-1/2 transform -translate-x-1/2 px-6 py-3 rounded-full bg-gray-800 text-white text-sm shadow-2xl transition-opacity opacity-0 pointer-events-none">
+            メッセージを表示します
+        </div>
+    </div>
+
+    <script>
+        const { jsPDF } = window.jspdf;
+        let selectedFiles = [];
+
+        // タブ切り替えロジック
+        function switchTab(type) {
+            const imgSec = document.getElementById('section-image');
+            const txtSec = document.getElementById('section-text');
+            const imgTab = document.getElementById('tab-image');
+            const txtTab = document.getElementById('tab-text');
+
+            if (type === 'image') {
+                imgSec.classList.remove('hidden');
+                txtSec.classList.add('hidden');
+                imgTab.classList.add('text-blue-600', 'border-blue-600');
+                imgTab.classList.remove('text-gray-500');
+                txtTab.classList.remove('text-blue-600', 'border-blue-600');
+                txtTab.classList.add('text-gray-500');
+            } else {
+                imgSec.classList.add('hidden');
+                txtSec.classList.remove('hidden');
+                txtTab.classList.add('text-blue-600', 'border-blue-600');
+                txtTab.classList.remove('text-gray-500');
+                imgTab.classList.remove('text-blue-600', 'border-blue-600');
+                imgTab.classList.add('text-gray-500');
+            }
+        }
+
+        // ステータスメッセージ表示
+        function showMessage(msg) {
+            const el = document.getElementById('status-message');
+            el.innerText = msg;
+            el.classList.replace('opacity-0', 'opacity-100');
+            setTimeout(() => {
+                el.classList.replace('opacity-100', 'opacity-0');
+            }, 3000);
+        }
+
+        // --- 画像セクションの処理 ---
+        const dropZone = document.getElementById('drop-zone');
+        const imageInput = document.getElementById('image-input');
+        const previewContainer = document.getElementById('image-preview-container');
+        const convertImageBtn = document.getElementById('convert-image-btn');
+
+        dropZone.addEventListener('click', () => imageInput.click());
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drag-over');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('drag-over');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-over');
+            handleFiles(e.dataTransfer.files);
+        });
+
+        imageInput.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+        });
+
+        function handleFiles(files) {
+            const filteredFiles = Array.from(files).filter(file => file.type.startsWith('image/'));
+            if (filteredFiles.length === 0) return;
+
+            selectedFiles = [...selectedFiles, ...filteredFiles];
+            updatePreview();
+        }
+
+        function updatePreview() {
+            previewContainer.innerHTML = '';
+            if (selectedFiles.length > 0) {
+                previewContainer.classList.remove('hidden');
+                convertImageBtn.disabled = false;
+            } else {
+                previewContainer.classList.add('hidden');
+                convertImageBtn.disabled = true;
+            }
+
+            selectedFiles.forEach((file, index) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const div = document.createElement('div');
+                    div.className = 'relative group aspect-square rounded-lg overflow-hidden border border-gray-200';
+                    div.innerHTML = `
+                        <img src="${e.target.result}" class="w-full h-full object-cover">
+                        <button onclick="removeImage(${index})" class="absolute top-1 right-1 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                            &times;
+                        </button>
+                    `;
+                    previewContainer.appendChild(div);
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        window.removeImage = (index) => {
+            selectedFiles.splice(index, 1);
+            updatePreview();
+        };
+
+        convertImageBtn.addEventListener('click', async () => {
+            const pdf = new jsPDF();
+            convertImageBtn.disabled = true;
+            convertImageBtn.innerText = '処理中...';
+
+            for (let i = 0; i < selectedFiles.length; i++) {
+                const file = selectedFiles[i];
+                const imageData = await readFileAsDataURL(file);
+                
+                // 画像サイズ取得
+                const img = new Image();
+                img.src = imageData;
+                await new Promise(resolve => img.onload = resolve);
+
+                const pageWidth = pdf.internal.pageSize.getWidth();
+                const pageHeight = pdf.internal.pageSize.getHeight();
+                
+                // アスペクト比を維持してフィットさせる
+                const ratio = Math.min(pageWidth / img.width, pageHeight / img.height);
+                const width = img.width * ratio;
+                const height = img.height * ratio;
+                const x = (pageWidth - width) / 2;
+                const y = (pageHeight - height) / 2;
+
+                if (i > 0) pdf.addPage();
+                pdf.addImage(imageData, 'JPEG', x, y, width, height);
+            }
+
+            pdf.save('converted_images.pdf');
+            showMessage('PDFが正常にダウンロードされました');
+            convertImageBtn.disabled = false;
+            convertImageBtn.innerText = 'PDFを生成してダウンロード';
+        });
+
+        function readFileAsDataURL(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // --- テキストセクションの処理 ---
+        const convertTextBtn = document.getElementById('convert-text-btn');
+        const textInput = document.getElementById('text-input');
+
+        convertTextBtn.addEventListener('click', () => {
+            const text = textInput.value.trim();
+            if (!text) {
+                showMessage('テキストを入力してください');
+                return;
+            }
+
+            const pdf = new jsPDF();
+            
+            // 日本語フォントを適用するには通常フォントデータの埋め込みが必要ですが、
+            // ここでは標準フォントを使用。日本語を含む場合は、
+            // splitTextToSize を利用して自動改行を処理します。
+            
+            const margin = 15;
+            const maxWidth = pdf.internal.pageSize.getWidth() - (margin * 2);
+            const lines = pdf.splitTextToSize(text, maxWidth);
+            
+            pdf.text(lines, margin, 20);
+            pdf.save('converted_text.pdf');
+            showMessage('PDFが正常にダウンロードされました');
+        });
+
+    </script>
+</body>
+</html>
